@@ -9,12 +9,22 @@ enum RecoveryAction { retry, waitForForeground, manual, login, superseded }
 /// A failed launch, a lost process and a failed control request are different
 /// events. The supervisor filters control failures before they get here.
 class RecoveryPolicy {
-  RecoveryPolicy(this.target);
+  RecoveryPolicy(this.target, {DateTime Function()? now})
+    : _now = now ?? DateTime.now;
+
+  /// Non-launch exits inside this window exhaust automatic recovery, even if
+  /// each run survived long enough to be called stable. A core that crashes
+  /// every minute would otherwise restart (and re-prompt for elevation and
+  /// suspend/restore the system proxy) forever.
+  static const exitWindow = Duration(minutes: 5);
+  static const maxExitsInWindow = 3;
 
   final CoreTarget target;
+  final DateTime Function() _now;
   bool _connected = false;
   int _failedLaunches = 0;
   int _shortLivedExits = 0;
+  final List<DateTime> _recentExits = [];
   bool _reattach = false;
   bool _foreground = true;
   bool _needsLogin = false;
@@ -34,8 +44,12 @@ class RecoveryPolicy {
     _needsLogin = false;
     _failedLaunches = 0;
     _shortLivedExits = 0;
+    _recentExits.clear();
   }
 
+  /// Stability resets the consecutive-exit counter and the restart backoff,
+  /// but not the time-window budget: surviving ~15 seconds of health checks
+  /// between crashes must not refill it.
   void stable() => _shortLivedExits = 0;
 
   void stop() {
@@ -50,6 +64,8 @@ class RecoveryPolicy {
     _failedLaunches = 0;
     _reattach = false;
   }
+
+  bool get _exitBudgetExhausted => _recentExits.length >= maxExitsInWindow;
 
   RecoveryAction failure(
     Object error, {
@@ -69,10 +85,15 @@ class RecoveryPolicy {
           _failedLaunches++;
         } else {
           _shortLivedExits++;
+          final now = _now();
+          _recentExits
+            ..removeWhere((exit) => now.difference(exit) >= exitWindow)
+            ..add(now);
         }
         if (error is FormatException ||
             error is CoreStartupRejected ||
             _shortLivedExits >= 3 ||
+            _exitBudgetExhausted ||
             _failedLaunches >= 3) {
           return RecoveryAction.manual;
         }
@@ -88,7 +109,8 @@ class RecoveryPolicy {
   }
 
   String describe(Object error) {
-    if (target == CoreTarget.desktop && _shortLivedExits >= 3) {
+    if (target == CoreTarget.desktop &&
+        (_shortLivedExits >= 3 || _exitBudgetExhausted)) {
       return '内核连续异常退出，已暂停自动重启，请检查日志后重试';
     }
     if (needsLogin) return '需要登录：请打开启动日志中的登录链接';

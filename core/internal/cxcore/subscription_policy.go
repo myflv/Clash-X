@@ -53,12 +53,19 @@ func (s *WebProfiles) validSubscription(fields map[string]any) bool {
 	return usable
 }
 
-// Check the effective document before ParseRawConfig, which installs GeoX URLs
-// temporarily and can initialize providers and geodata while parsing rules.
-func (s *WebProfiles) validSubscriptionRuntime(raw *config.RawConfig) bool {
+// restrictedHostFields reports whether raw stays clear of host-level services
+// that only the embedding app may configure: extra inbound listeners, tunnels,
+// server protocols, DNS/NTP servers, authentication, interface/routing-mark
+// overrides and every external-controller variant. The mobile runtime keeps
+// the managed inbound ports and allow-lan/bind-address, which a local profile
+// may legitimately request and the Dart builder already sanitizes for
+// subscriptions; the Web subscription path allows none of them.
+func restrictedHostFields(raw *config.RawConfig, mobile bool) bool {
 	defaults := config.DefaultRawConfig()
-	if raw.AllowLan || raw.Port != 0 || raw.SocksPort != 0 || raw.RedirPort != 0 || raw.TProxyPort != 0 ||
-		len(raw.Listeners) != 0 || len(raw.Tunnels) != 0 || raw.ShadowSocksConfig != "" || raw.VmessConfig != "" ||
+	if !mobile && (raw.AllowLan || raw.Port != 0 || raw.SocksPort != 0 || raw.RedirPort != 0 || raw.TProxyPort != 0) {
+		return false
+	}
+	if len(raw.Listeners) != 0 || len(raw.Tunnels) != 0 || raw.ShadowSocksConfig != "" || raw.VmessConfig != "" ||
 		raw.TuicServer.Enable || raw.DNS.Listen != "" || len(raw.Authentication) != 0 || len(raw.SkipAuthPrefixes) != 0 {
 		return false
 	}
@@ -66,6 +73,16 @@ func (s *WebProfiles) validSubscriptionRuntime(raw *config.RawConfig) bool {
 		raw.ExternalControllerPipe != "" || raw.ExternalControllerUnix != "" || raw.ExternalControllerTLS != "" ||
 		raw.ExternalControllerRoutingMark != 0 || raw.ExternalDohServer != "" || raw.Secret != "" ||
 		!reflect.DeepEqual(raw.ExternalControllerCors, defaults.ExternalControllerCors) || !reflect.DeepEqual(raw.TLS, defaults.TLS) {
+		return false
+	}
+	return true
+}
+
+// Check the effective document before ParseRawConfig, which installs GeoX URLs
+// temporarily and can initialize providers and geodata while parsing rules.
+func (s *WebProfiles) validSubscriptionRuntime(raw *config.RawConfig) bool {
+	defaults := config.DefaultRawConfig()
+	if !restrictedHostFields(raw, false) {
 		return false
 	}
 	if raw.GeoAutoUpdate || raw.GeoXUrl != defaults.GeoXUrl || raw.ExternalUIURL != "" && raw.ExternalUIURL != defaults.ExternalUIURL {

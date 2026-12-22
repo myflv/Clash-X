@@ -47,6 +47,49 @@ rules: ["MATCH,DIRECT"]
 	}
 }
 
+func TestMobileRejectsHostLevelFields(t *testing.T) {
+	home := t.TempDir()
+	constant.SetHomeDir(home)
+	constant.SetConfig(filepath.Join(home, "runtime.yaml"))
+	base := "mixed-port: 7890\nmode: rule\nrules: [\"MATCH,DIRECT\"]\n"
+	for name, extra := range map[string]string{
+		"listeners":                "listeners: [{name: extra, type: mixed, port: 1080}]\n",
+		"tunnels":                  "tunnels: [{network: [tcp], address: 127.0.0.1:1080, target: example.com:80}]\n",
+		"ss-config":                "ss-config: 1080\n",
+		"vmess-config":             "vmess-config: 1080\n",
+		"tuic-server":              "tuic-server: {enable: true, listen: 127.0.0.1:1080}\n",
+		"dns listen":               "dns: {enable: true, listen: 127.0.0.1:1053}\n",
+		"authentication":           "authentication: [user:pass]\n",
+		"skip-auth-prefixes":       "skip-auth-prefixes: [127.0.0.0/8]\n",
+		"ntp":                      "ntp: {enable: true}\n",
+		"interface-name":           "interface-name: wlan0\n",
+		"routing-mark":             "routing-mark: 233\n",
+		"external-controller-tls":  "external-controller-tls: 127.0.0.1:9443\n",
+		"external-controller-unix": "external-controller-unix: /tmp/clashx.sock\n",
+		"external-controller-pipe": "external-controller-pipe: clashx\n",
+		"external-controller-cors": "external-controller-cors: {allow-origins: ['https://example.com']}\n",
+		"external-controller-mark": "external-controller-routing-mark: 233\n",
+		"external-doh-server":      "external-doh-server: /dns-query\n",
+		"tls":                      "tls: {certificate: cert.pem, private-key: key.pem}\n",
+	} {
+		if _, err := ParseMobileConfig([]byte(base+extra), "127.0.0.1:9090", "test", 0); err == nil {
+			t.Errorf("accepted host-level field %s", name)
+		}
+	}
+	// Host-owned fields in the file are overwritten, never honored.
+	cfg, err := ParseMobileConfig([]byte(base+"external-controller: 0.0.0.0:9999\nsecret: attacker\n"), "127.0.0.1:9090", "test", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Controller.ExternalController != "127.0.0.1:9090" || cfg.Controller.Secret != "test" {
+		t.Fatal("file controller or secret was honored")
+	}
+	// Managed inbound ports and LAN sharing remain available to local profiles.
+	if _, err := ParseMobileConfig([]byte(base+"port: 7891\nsocks-port: 7892\nallow-lan: true\nbind-address: 127.0.0.2\n"), "127.0.0.1:9090", "test", 0); err != nil {
+		t.Fatalf("rejected managed mobile runtime: %v", err)
+	}
+}
+
 func TestMobileRejectsEmptyAndNonMappingConfig(t *testing.T) {
 	for _, data := range []string{"", "  ", "# not a config\n", "null", "~", "{}", "[]", "rules: [", "mode: rule\n---\nmode: direct", "proxy-providers: {bad: {path: runtime-local.yaml}}"} {
 		if _, err := ParseMobileConfig([]byte(data), "127.0.0.1:9090", "test", 0); err == nil {

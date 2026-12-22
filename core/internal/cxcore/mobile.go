@@ -23,6 +23,17 @@ func ParseMobileConfig(data []byte, controller, secret string, fd int) (*config.
 	if err != nil {
 		return nil, err
 	}
+	// The controller, secret and TUN block are host-owned and overwritten
+	// below, so values in the file are inert. Everything else that could
+	// open a host-level service is rejected, matching the Web subscription
+	// policy: writing the runtime file directly must not bypass the Dart
+	// sanitizer. Managed inbound ports and allow-lan/bind-address stay
+	// available to local profiles.
+	raw.ExternalController = ""
+	raw.Secret = ""
+	if !restrictedHostFields(raw, true) {
+		return nil, errInvalidProfiles
+	}
 	raw.Tun.FileDescriptor = 0
 	if err := validateRuntime(raw, constant.Path.HomeDir()); err != nil {
 		return nil, err

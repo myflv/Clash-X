@@ -1706,7 +1706,7 @@ void main() {
 
   for (final stable in [false, true]) {
     testWidgets(
-      'rapid core exits exhaust retries and stability resets them: $stable',
+      'rapid core exits exhaust retries even after stability: $stable',
       (tester) async {
         final sessions = List.generate(
           4,
@@ -1726,14 +1726,14 @@ void main() {
           expect(h.core.systemProxyMayBeActive, isFalse);
           await tester.pump(const Duration(seconds: 4));
         }
-        expect(h.core.running, stable);
-        expect(h.launcher.attempts, stable ? 4 : 3);
-        if (!stable) {
-          expect(h.errors.single, contains('暂停自动重启'));
-          await tester.pump(const Duration(minutes: 1));
-          expect(h.launcher.attempts, 3);
-          await h.core.start();
-        }
+        // Three exits inside the time window exhaust recovery whether or
+        // not the last run survived long enough to be called stable.
+        expect(h.core.running, isFalse);
+        expect(h.launcher.attempts, 3);
+        expect(h.errors.single, contains('暂停自动重启'));
+        await tester.pump(const Duration(minutes: 1));
+        expect(h.launcher.attempts, 3);
+        await h.core.start();
         expect(h.enabledPorts, [40001, 40002, 40003, 40004]);
         await h.core.shutdown();
       },
