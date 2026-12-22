@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -121,6 +122,19 @@ func TestDefaultsPreserveFlowAndTerminatedDocuments(t *testing.T) {
 		parsed := decodeTopLevel(t, ensureWebDefaults([]byte(raw)))
 		if parsed["mixed-port"] != 0 || parsed["mode"] != "direct" || parsed["tun"].(map[string]any)["enable"] != true {
 			t.Fatal("invalid merged defaults")
+		}
+	}
+}
+
+func TestRunRejectsInvalidPublicURL(t *testing.T) {
+	for _, raw := range []string{
+		"proxy.example.org",
+		"ftp://proxy.example.org",
+		"https://proxy.example.org/clashx",
+		"https://proxy.example.org?token=abc",
+	} {
+		if code := Run([]string{"--public-url", raw}, fstest.MapFS{}); code != 2 {
+			t.Errorf("--public-url %q: got exit code %d, want 2", raw, code)
 		}
 	}
 }

@@ -125,12 +125,25 @@ func TestWebSubscriptionRuntimeChecksBeforeConstruction(t *testing.T) {
 		{"dns: {listen: '127.0.0.1:53'}", false},
 		{"proxy-providers: {a: {type: http, url: 'https://provider.example/list'}}", true},
 		{"proxy-providers: {a: {type: http, url: 'https://provider.example/list', Path: local.yaml}}", false},
+		{"proxy-providers: {a: {Type: http, url: 'https://provider.example/list', Path: local.yaml}}", false},
+		{"proxy-providers: {a: {type: http, url: 'https://provider.example/list', URL: 'http://127.0.0.1/list'}}", false},
+		{"proxy-providers: {a: {type: inline, Type: http, url: 'https://provider.example/list'}}", false},
 		{"rule-providers: {a: {type: http, url: 'http://localhost/list'}}", false},
 		{"rule-providers: {a: {type: file, path: ./rules/custom.yaml}}", true},
+		{"rule-providers: {a: {type: file, path: ./rules/custom.yaml, Path: profiles.json}}", false},
 	} {
 		raw, err := decodeRuntime([]byte(tc.yaml))
 		if err != nil || s.validSubscriptionRuntime(raw) != tc.allow {
 			t.Errorf("%s: want allowed=%t, decode error %v", tc.yaml, tc.allow, err)
+		}
+	}
+	for _, node := range []map[string]any{
+		{"type": "http", "url": "https://provider.example/list", "URL": "http://127.0.0.1/list"},
+		{"type": "file", "path": "./rules/custom.yaml", "Path": "profiles.json"},
+		{"type": "inline", "Type": "http", "url": "https://provider.example/list"},
+	} {
+		if s.validProvider(node, false) {
+			t.Errorf("validProvider accepted ambiguous case-folded fields: %v", node)
 		}
 	}
 }

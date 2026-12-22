@@ -64,11 +64,14 @@ void main() {
     const channel = MethodChannel('window_manager');
     final messenger = tester.binding.defaultBinaryMessenger;
     var visible = true;
+    var minimized = false;
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'isVisible') return visible;
-      if (call.method == 'isMinimized') return false;
+      if (call.method == 'isMinimized') return minimized;
       if (call.method == 'hide') visible = false;
       if (call.method == 'show') visible = true;
+      if (call.method == 'minimize') minimized = true;
+      if (call.method == 'restore') minimized = false;
       methods.add(call.method);
       if (call.method == 'getBounds') {
         return <String, double>{'x': 0, 'y': 0, 'width': 1040, 'height': 720};
@@ -132,6 +135,9 @@ void main() {
       expect(methods, ['minimize']);
       expect(controller.shutdowns, 0);
       expect(tray.removals, 0);
+      methods.clear();
+      await show();
+      expect(methods, ['restore', 'show', 'focus']);
     },
     variant: desktop,
   );

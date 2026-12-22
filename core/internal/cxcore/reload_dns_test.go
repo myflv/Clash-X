@@ -50,3 +50,20 @@ func TestStopAllCleansDNSServerAndLateRequests(t *testing.T) {
 		t.Fatal("controller accepted a request after StopAll")
 	}
 }
+
+func TestReloadReusesPreviousDNSPortForProxy(t *testing.T) {
+	dnsPort := freePort(t)
+	addr := fmt.Sprintf("127.0.0.1:%d", dnsPort)
+	_, ctrl, secret := startControlTestCore(t, fmt.Sprintf("dns: {enable: true, listen: '%s', default-nameserver: [127.0.0.1], nameserver: ['127.0.0.1:1']}", addr))
+	raw := fmt.Sprintf("mixed-port: %d\ndns: {enable: false}\nrules: ['MATCH,DIRECT']", dnsPort)
+	body, _ := json.Marshal(map[string]string{"payload": raw})
+	if resp, data := controlRequest(t, http.MethodPut, "http://"+ctrl+"/configs", secret, body); resp.StatusCode != 204 {
+		t.Fatalf("reload reusing old DNS port failed: %d %s", resp.StatusCode, data)
+	}
+	if currentController.runtime.dns != nil {
+		t.Fatal("old DNS listener still active after disabling DNS")
+	}
+	if currentController.runtime.active.General.MixedPort != dnsPort {
+		t.Fatalf("mixed-port = %d, want %d", currentController.runtime.active.General.MixedPort, dnsPort)
+	}
+}

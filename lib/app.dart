@@ -29,6 +29,7 @@ bool get isDesktopNative =>
 
 Future<void> showDesktopWindow() async {
   try {
+    if (await windowManager.isMinimized()) await windowManager.restore();
     await windowManager.show();
     await windowManager.focus();
   } catch (_) {}
@@ -203,7 +204,9 @@ class _CxAppState extends State<CxApp> with WindowListener {
       return false;
     }
     _windowSizeTimer?.cancel();
-    unawaited(_persistWindowSize());
+    try {
+      await _persistWindowSize().timeout(const Duration(milliseconds: 120));
+    } catch (_) {}
     try {
       await _controller.shutdown(fast: true);
     } catch (error) {

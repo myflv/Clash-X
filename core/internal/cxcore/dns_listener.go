@@ -36,7 +36,7 @@ func (s *runtimeState) stopDNS() {
 }
 
 func (s *runtimeState) applyDNS(cfg *config.DNS) error {
-	if !cfg.Enable || cfg.Listen == "" {
+	if cfg == nil || !cfg.Enable || cfg.Listen == "" {
 		s.stopDNS()
 		return nil
 	}

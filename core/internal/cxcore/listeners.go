@@ -38,12 +38,19 @@ func (l *checkedInbound) Listen(tunnel constant.Tunnel) error {
 
 func (s *runtimeState) applyConfig(cfg *config.Config) error {
 	applying := *cfg
-	dns := *cfg.DNS
-	dns.Listen = ""
-	applying.DNS = &dns
+	if cfg.DNS != nil {
+		dns := *cfg.DNS
+		dns.Listen = ""
+		applying.DNS = &dns
+	}
 	applying.Listeners = make(map[string]constant.InboundListener, len(cfg.Listeners))
 	for name, l := range cfg.Listeners {
 		applying.Listeners[name] = &checkedInbound{InboundListener: l}
+	}
+	// Release an obsolete DNS listener before executor.ApplyConfig so a proxy
+	// or custom listener can reuse that port during a live reload.
+	if s.dns != nil && (cfg.DNS == nil || !cfg.DNS.Enable || cfg.DNS.Listen != s.dns.address || cfg.DNS.ListenRoutingMark != s.dns.mark) {
+		s.stopDNS()
 	}
 	executor.ApplyConfig(&applying, true)
 	for _, l := range applying.Listeners {
@@ -106,6 +113,13 @@ func preflightListeners(previous, next *config.Config) error {
 	if previous != nil {
 		for _, in := range requiredPorts(previous.General) {
 			occupied[in.port] = true
+		}
+		if dns := previous.DNS; dns != nil && dns.Enable && dns.Listen != "" {
+			if _, p, err := net.SplitHostPort(dns.Listen); err == nil {
+				if port, err := strconv.Atoi(p); err == nil {
+					occupied[port] = true
+				}
+			}
 		}
 	}
 	seen := make(map[int]bool)

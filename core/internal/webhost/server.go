@@ -173,6 +173,11 @@ func Run(args []string, files fs.FS) int {
 		flags.Usage()
 		return 2
 	}
+	trimmedPublicURL := strings.TrimRight(strings.TrimSpace(*publicURL), "/")
+	if trimmedPublicURL != "" && canonicalOrigin(trimmedPublicURL) == "" {
+		fmt.Fprintf(os.Stderr, "INIT_ERROR: invalid public URL %q: expected http(s)://host[:port]\n", *publicURL)
+		return 2
+	}
 
 	home := *homeFlag
 	if home == "" {
@@ -242,7 +247,7 @@ func Run(args []string, files fs.FS) int {
 		CoreAddr:    coreAddr,
 		CoreSecret:  coreSecret,
 		LoginSecret: loginSecret,
-		PublicURL:   *publicURL,
+		PublicURL:   trimmedPublicURL,
 		Profiles:    profiles,
 	})
 	server := &http.Server{
@@ -258,7 +263,7 @@ func Run(args []string, files fs.FS) int {
 	go func() { serveErr <- server.Serve(ln) }()
 
 	port := ln.Addr().(*net.TCPAddr).Port
-	baseURL := strings.TrimRight(*publicURL, "/")
+	baseURL := trimmedPublicURL
 	if baseURL == "" {
 		host := ""
 		if tcp, ok := ln.Addr().(*net.TCPAddr); ok && tcp.IP != nil && !tcp.IP.IsUnspecified() {

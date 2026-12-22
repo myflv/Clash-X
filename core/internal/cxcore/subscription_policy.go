@@ -84,7 +84,11 @@ func (s *WebProfiles) validSubscriptionRuntime(raw *config.RawConfig) bool {
 	}
 	for _, providers := range []map[string]map[string]any{raw.ProxyProvider, raw.RuleProvider} {
 		for _, provider := range providers {
-			if asText(provider["type"]) == "http" {
+			kind, ok := providerString(provider, "type")
+			if !ok {
+				return false
+			}
+			if kind == "http" {
 				path, ok := providerString(provider, "path")
 				if !ok || path != "" {
 					return false // only Mihomo may choose a subscription's HTTP cache path
@@ -92,7 +96,7 @@ func (s *WebProfiles) validSubscriptionRuntime(raw *config.RawConfig) bool {
 			}
 			// Let Mihomo perform full validation of inline payloads. Files and
 			// HTTP sources must pass the same policy as inactive subscriptions.
-			if asText(provider["type"]) != "inline" && !s.validProvider(provider, false) {
+			if kind != "inline" && !s.validProvider(provider, false) {
 				return false
 			}
 		}
@@ -115,7 +119,11 @@ func validRule(rule string) bool {
 }
 
 func (s *WebProfiles) validProvider(node map[string]any, rules bool) bool {
-	switch asText(node["type"]) {
+	kind, ok := providerString(node, "type")
+	if !ok {
+		return false
+	}
+	switch kind {
 	case "inline":
 		items, _ := node["payload"].([]any)
 		for _, item := range items {
@@ -125,10 +133,11 @@ func (s *WebProfiles) validProvider(node map[string]any, rules bool) bool {
 		}
 		return len(items) > 0
 	case "file":
-		name := asText(node["path"])
-		return strings.TrimSpace(name) != "" && safeProviderPath(s.home, name)
+		name, ok := providerString(node, "path")
+		return ok && strings.TrimSpace(name) != "" && safeProviderPath(s.home, name)
 	case "http":
-		return s.validURL(asText(node["url"]), true)
+		rawURL, ok := providerString(node, "url")
+		return ok && s.validURL(rawURL, true)
 	default:
 		return false
 	}
