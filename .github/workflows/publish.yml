@@ -104,11 +104,8 @@ jobs:
           python3 -I scripts/release.py "$CHANNEL" draft "$RUNNER_TEMP/draft.json" dist
           for archive in dist/*.zip; do unzip -tq "$archive"; done
           for archive in dist/*.tar.gz; do tar -tzf "$archive" > /dev/null; done
-      - name: Build, smoke-test and push the verified Web image to GHCR
+      - name: Build and smoke-test the verified Web image
         shell: bash
-        env:
-          GHCR_TOKEN: ${{ github.token }}
-          ACTOR: ${{ github.actor }}
         run: |
           context="$RUNNER_TEMP/clash-x-image"
           mkdir -p "$context"
@@ -121,13 +118,12 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/${GH_REPO}" \
             --label "org.opencontainers.image.version=${version}" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
-            --tag "$image:$version" --tag "$image:latest" "$context"
+            --tag "$image:$version" "$context"
           smoke_secret=$(openssl rand -hex 24)
           docker run -d --name clashx-image-smoke \
             -e "CLASHX_SECRET=$smoke_secret" "$image:$version" >/dev/null
           cleanup() {
             docker rm -f clashx-image-smoke >/dev/null 2>&1 || true
-            docker logout ghcr.io >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
           ready=0
@@ -142,9 +138,6 @@ jobs:
           test "$(docker exec clashx-image-smoke id -u)" = 0
           docker exec clashx-image-smoke test -r /usr/share/licenses/Clash-X/LICENSE
           docker exec clashx-image-smoke test -s /data/config.yaml
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          docker push "$image:$version"
-          docker push "$image:latest"
       - name: Upload missing assets and publish only after verifying all GitHub digests
         shell: bash
         env:
@@ -175,3 +168,21 @@ jobs:
             *) exit 1 ;;
           esac
           gh release edit "$TAG" --draft=false "${flags[@]}" --verify-tag --notes-file "$RUNNER_TEMP/notes.md"
+      # Push only after the GitHub Release is published, so a failed publish
+      # never leaves GHCR pointing at an unreleased version. Prereleases get
+      # their version tag only; latest tracks stable releases.
+      - name: Push the verified Web image to GHCR
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          image="ghcr.io/${GH_REPO,,}"
+          version="${TAG#v}"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker push "$image:$version"
+          if [[ "$CHANNEL" == stable ]]; then
+            docker tag "$image:$version" "$image:latest"
+            docker push "$image:latest"
+          fi
